@@ -6,6 +6,8 @@ from src.youtube import format_ts
 
 MAX_MESSAGE_LEN = 4096
 LINK_OFFSET_SEC = 5
+# Per-field cap: even if every char escapes to 5 ('&amp;'), a block of 3 fields + link stays < 4096.
+MAX_FIELD_LEN = 250
 
 _COMMON_RULES = """\
 - 입력은 유튜브 라이브 방송의 한국어 자동 생성 자막이며, 각 줄은 `[HH:MM:SS] 텍스트` 형식입니다.
@@ -71,7 +73,11 @@ def summarize(llm, model: str, mode: str, video: Dict, grouped: List[Tuple[int, 
 
 
 def _esc(value) -> str:
-    return html.escape(str(value or ""), quote=False)
+    """Escapes a plain field, clipping it first so no block can exceed a Telegram message."""
+    text = str(value or "")
+    if len(text) > MAX_FIELD_LEN:
+        text = text[:MAX_FIELD_LEN] + "…"
+    return html.escape(text, quote=False)
 
 
 def _seconds(value) -> Optional[int]:

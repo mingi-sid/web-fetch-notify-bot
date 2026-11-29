@@ -48,3 +48,14 @@ def test_render_splits_long_output():
 def test_build_prompt_contains_lines_and_interests():
     system, prompt = build_prompt("monitor", V, [(65, "안녕")], {"parties": ["정의당"], "topics": ["산재"]})
     assert "[00:01:05] 안녕" in prompt and "정의당" in system + prompt and "산재" in system + prompt
+
+
+def test_render_huge_field_keeps_html_valid():
+    import re
+    s = {"topics": [], "mentions": [
+        {"t": 10, "kind": "direct", "target": "정의당", "summary": "s", "quote": "<&>" * 3000}]}
+    msgs = render("monitor", V, s, "XSFM")
+    assert all(len(m) <= 4096 for m in msgs)
+    for m in msgs:
+        assert not re.search(r"&(?!(amp|lt|gt);)", m)
+        assert m.count("<a ") == m.count("</a>") and m.count("<b>") == m.count("</b>")
