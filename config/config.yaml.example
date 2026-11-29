@@ -125,3 +125,27 @@ card:
   show_description: true           # 요약문(기사 소개 문구) 표시 여부
   font_bold: "/usr/share/fonts/truetype/nanum/NanumSquareB.ttf"
   font_regular: "/usr/share/fonts/truetype/nanum/NanumSquareR.ttf"
+
+youtube:
+  # 유튜브 라이브 아카이브 요약 (youtube_main.py). 이 섹션이 없으면 아무 일도 하지 않음.
+  # telegram:                      # 생략한 항목은 위 telegram 설정을 따름
+  #   chat_id: "..."
+  scan_limit: 10                   # 채널마다 /streams 탭에서 확인할 최근 영상 수
+  subtitle_wait_hours: 24          # 처음 발견 후 이 시간이 지나도 자막이 없으면 포기하고 알림
+  # model: "claude-sonnet-5-5"     # 현재 llm.provider용 모델명. 생략하면 llm.<provider>.digest_model
+  interests:                       # 감시 의제 예시 (LLM이 목록 밖의 관련 의제도 넓게 포착)
+    parties: ["정의당", "진보당", "녹색당", "노동당", "기본소득당", "사회민주당"]
+    topics: ["노동", "노조", "파업", "산재", "중대재해", "노란봉투법", "최저임금", "비정규직",
+             "인권", "차별금지법", "장애인 권리", "이주민", "성소수자", "여성", "기후정의"]
+  channels:
+    minhahq:
+      url: "https://www.youtube.com/@minhahq"
+      name: "민하 HQ"
+      mode: "support"              # 다룬 뉴스 + 진행자 견해
+    xsfm:
+      url: "https://www.youtube.com/@xsfm2729"
+      name: "XSFM"
+      mode: "monitor"              # 다룬 주제 + 관심 의제 언급(직접/의제)
+      # chat_id: "..."             # 채널별로 다른 채팅방에 보낼 때
+      title_include: []            # 정규식. 비어 있으면 모든 라이브 아카이브
+      title_exclude: []            # 예: ["팟캐스트시대"]
