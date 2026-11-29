@@ -59,3 +59,18 @@ def test_render_huge_field_keeps_html_valid():
     for m in msgs:
         assert not re.search(r"&(?!(amp|lt|gt);)", m)
         assert m.count("<a ") == m.count("</a>") and m.count("<b>") == m.count("</b>")
+
+
+def test_render_monitor_groups_topics_by_corner():
+    s = {"topics": [{"t": 1, "corner": "뉴스 브리핑", "title": "a"},
+                    {"t": 2, "corner": "뉴스 브리핑", "title": "b"},
+                    {"t": 3, "corner": "대담 <x>", "title": "c"},
+                    {"t": 4, "title": "d"}], "mentions": []}
+    out = "".join(render("monitor", V, s, "XSFM"))
+    assert out.count("[뉴스 브리핑]") == 1 and "[대담 &lt;x&gt;]" in out
+    assert out.index("[뉴스 브리핑]") < out.index("• <a") < out.index("[대담") < out.index("</a> d")
+
+
+def test_monitor_prompt_asks_for_corner_and_proportional_length():
+    system, _ = build_prompt("monitor", V, [(0, "x")], {})
+    assert '"corner"' in system and "예고" in system

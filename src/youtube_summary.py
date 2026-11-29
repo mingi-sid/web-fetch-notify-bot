@@ -1,4 +1,5 @@
 """Prompts and Telegram rendering for YouTube live-archive summaries."""
+
 import html
 from typing import Dict, List, Optional, Tuple
 
@@ -28,7 +29,7 @@ _MENTION_RULES = """\
 
 _SUPPORT_SYSTEM = """\
 당신은 시사 라이브 방송을 정리하는 편집자입니다. 이 방송은 넓은 범위의 뉴스를 다루면서 진행자가 견해를 짧게 덧붙입니다.
-독자가 방송을 보지 않고도 무슨 뉴스를 다뤘는지, 진행자가 각 뉴스에 어떤 견해를 밝혔는지 알 수 있게 정리하세요.
+독자가 방송을 보지 않고도 진행자가 어떤 견해를 밝혔는지 알 수 있게 정리하세요.
 {common}
 
 출력 형식:
@@ -40,19 +41,28 @@ topics는 방송 순서대로 빠짐없이 적습니다. mentions는 관심 의�
 {mention_rules}"""
 
 _MONITOR_SYSTEM = """\
-당신은 시사 라이브 방송을 모니터링하는 분석가입니다. 독자는 이 방송을 직접 보지 않지만,
-어떤 주제를 다뤘는지, 그리고 진보정당과 노동·인권 의제를 어떻게 언급했는지 정확히 알아야 합니다.
+당신은 시사 팟캐스트 방송을 모니터링하는 분석가입니다. 독자는 이 방송을 직접 보지 않지만,
+어떤 코너로 구성됐는지, 어떤 주제를 다뤘는지, 그리고 진보정당과 젠더·노동·생태·인권 의제에 대해 어떻게 언급했는지 알아야 합니다. 특히, 진보정당을 비판하거나, 다른 세력의 비판을 언급하며 재반박한 부분을 포착합니다.
 {common}
 
 출력 형식:
-{{"topics": [{{"t": 정수, "title": "다룬 주제 한 줄"}}],
+{{"topics": [{{"t": 정수, "corner": "코너 이름", "title": "다룬 주제 한 줄"}}],
  "mentions": [{{"t": 정수, "kind": "direct" 또는 "topic", "target": "...", "summary": "...", "quote": "..."}}]}}
-topics는 방송 순서대로 빠짐없이 적습니다. 관련 언급이 없으면 mentions는 빈 배열입니다.
+topics는 방송 순서대로 빠짐없이 적습니다. "corner"는 그 주제가 속한 코너 이름입니다
+(진행자가 소개한 코너명이 있으면 그대로, 없으면 "뉴스 브리핑", "○○○ 대담"처럼 짧게 붙입니다).
+긴 대담 코너는 세부 쟁점별로 나눠 적습니다. 관련 언급이 없으면 mentions는 빈 배열입니다.
+
+분량은 관심 의제와의 관련성에 비례하게 씁니다.
+- 관심 의제를 본격적으로 다룬 부분은 summary와 quote를 충실히 적습니다.
+- 다른 주제를 이야기하다 관심 의제를 지나가듯 언급한 경우는 summary 한 문장, quote는 핵심 한 문장만 적습니다.
+- 다음 방송 예고, 코너 소개, 잡담처럼 실제 논의가 없는 부분은 mentions에 넣지 않습니다.
 
 {mention_rules}"""
 
 
-def build_prompt(mode: str, video: Dict, grouped: List[Tuple[int, str]], interests: Dict) -> Tuple[str, str]:
+def build_prompt(
+    mode: str, video: Dict, grouped: List[Tuple[int, str]], interests: Dict
+) -> Tuple[str, str]:
     mention_rules = _MENTION_RULES.format(
         parties=", ".join(interests.get("parties") or []) or "(없음)",
         topics=", ".join(interests.get("topics") or []) or "(없음)",
@@ -64,7 +74,14 @@ def build_prompt(mode: str, video: Dict, grouped: List[Tuple[int, str]], interes
     return system, prompt
 
 
-def summarize(llm, model: str, mode: str, video: Dict, grouped: List[Tuple[int, str]], interests: Dict) -> Dict:
+def summarize(
+    llm,
+    model: str,
+    mode: str,
+    video: Dict,
+    grouped: List[Tuple[int, str]],
+    interests: Dict,
+) -> Dict:
     system, prompt = build_prompt(mode, video, grouped, interests)
     result = llm.complete_json(model, system, prompt, max_tokens=16000, stage="youtube")
     if not isinstance(result, dict):
@@ -111,20 +128,34 @@ def _header(video: Dict, channel_name: str) -> str:
     date = video.get("upload_date") or ""
     if len(date) == 8:
         date = f"{date[:4]}-{date[4:6]}-{date[6:]}"
-    meta = [p for p in (date, format_ts(video["duration"]) if video.get("duration") else "") if p]
+    meta = [
+        p
+        for p in (date, format_ts(video["duration"]) if video.get("duration") else "")
+        if p
+    ]
     meta.append(f'<a href="https://youtu.be/{video["id"]}">영상</a>')
-    return f"📺 <b>{_esc(channel_name)}</b> · {_esc(video.get('title'))}\n" + " · ".join(meta)
+    return (
+        f"📺 <b>{_esc(channel_name)}</b> · {_esc(video.get('title'))}\n"
+        + " · ".join(meta)
+    )
 
 
 def _mention_blocks(video: Dict, mentions: List[Dict], show_empty: bool) -> List[str]:
     blocks = []
-    for kind, label in (("direct", "🎯 <b>직접 언급</b>"), ("topic", "📌 <b>의제 언급</b>")):
+    for kind, label in (
+        ("direct", "🎯 <b>직접 언급</b>"),
+        ("topic", "📌 <b>의제 언급</b>"),
+    ):
         items = [m for m in mentions if isinstance(m, dict) and m.get("kind") == kind]
         if not items:
             continue
         blocks.append(label)
         for m in items:
-            line = _bullet(video, m.get("t"), f"<b>{_esc(m.get('target'))}</b>: {_esc(m.get('summary'))}")
+            line = _bullet(
+                video,
+                m.get("t"),
+                f"<b>{_esc(m.get('target'))}</b>: {_esc(m.get('summary'))}",
+            )
             if m.get("quote"):
                 line += f"\n  “{_esc(m.get('quote'))}”"
             blocks.append(line)
@@ -156,14 +187,23 @@ def render(mode: str, video: Dict, summary: Dict, channel_name: str) -> List[str
 
     if mode == "monitor":
         blocks.append("🗂 <b>다룬 주제</b>")
-        blocks += [_bullet(video, t.get("t"), _esc(t.get("title"))) for t in topics]
+        corner = None
+        for t in topics:
+            if t.get("corner") and t.get("corner") != corner:
+                corner = t.get("corner")
+                blocks.append(f"<b>[{_esc(corner)}]</b>")
+            blocks.append(_bullet(video, t.get("t"), _esc(t.get("title"))))
         blocks.append("")
         blocks += _mention_blocks(video, mentions, show_empty=True)
         blocks += ["", "<i>자동 자막 기반이라 인명·당명이 틀릴 수 있습니다.</i>"]
     else:
         blocks.append("🗂 <b>다룬 뉴스</b>")
         for t in topics:
-            line = _bullet(video, t.get("t"), f"<b>{_esc(t.get('title'))}</b> — {_esc(t.get('summary'))}")
+            line = _bullet(
+                video,
+                t.get("t"),
+                f"<b>{_esc(t.get('title'))}</b> — {_esc(t.get('summary'))}",
+            )
             if t.get("opinion"):
                 line += f"\n  💬 {_esc(t.get('opinion'))}"
             blocks.append(line)
