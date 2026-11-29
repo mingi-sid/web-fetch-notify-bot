@@ -1,0 +1,9 @@
+{"wireMagic": "pb3", "events": [
+{"tStartMs": 0, "dDurationMs": 95000, "id": 1, "wpWinPosId": 1, "wsWinStyleId": 1},
+{"tStartMs": 1200, "dDurationMs": 3000, "wWinId": 1, "segs": [{"utf8": "안녕하세요"}, {"utf8": " 여러분", "tOffsetMs": 400}]},
+{"tStartMs": 4200, "wWinId": 1, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+{"tStartMs": 4210, "dDurationMs": 3000, "wWinId": 1, "segs": [{"utf8": "오늘의"}, {"utf8": " 뉴스입니다", "tOffsetMs": 500}]},
+{"tStartMs": 33000, "dDurationMs": 3000, "wWinId": 1, "segs": [{"utf8": "정의당은\n논평을"}]},
+{"tStartMs": 36000, "wWinId": 1, "aAppend": 1, "segs": [{"utf8": "  "}]},
+{"tStartMs": 95000, "dDurationMs": 2000, "wWinId": 1, "segs": [{"utf8": "[음악]"}]}
+]}

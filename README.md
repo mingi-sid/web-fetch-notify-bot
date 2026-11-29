@@ -137,3 +137,23 @@ cron 설정 예시는 `run_digest.sh` 하단을 참고하세요. cron은 서버 
 - 설정: `config.yaml`의 `card:` 항목(`config.yaml.example` 참고). `allowed_chat_ids`에 본인 채팅 ID를 넣어야 응답합니다.
 - 폰트: 기본값은 나눔스퀘어(`sudo apt install fonts-nanum`). 다른 폰트는 `font_bold`, `font_regular`에 경로 지정.
 - 실행: `./run_card_bot.sh` (계속 실행됨). 서버 상주는 `run_card_bot.sh` 하단의 systemd 예시 참고.
+
+## 유튜브 라이브 요약 (youtube_main.py)
+
+설정한 채널의 **라이브 방송 아카이브**(`/streams` 탭의 `was_live` 영상)만 골라 한국어 자동 자막을 받고, LLM으로 요약해 텔레그램으로 보냅니다. 전체 방송에서 잘라낸 클립은 `/videos` 탭에 올라오므로 처리하지 않습니다.
+
+- `support` 모드: 다룬 뉴스와 진행자 견해. 관심 의제가 나오면 함께 표시.
+- `monitor` 모드: 다룬 주제와 관심 의제 언급(🎯 정당·정치인 직접 언급 / 📌 의제 언급, 발언 인용 포함). 없으면 "관련 언급 없음".
+- 모든 항목에 해당 시점 영상 링크(`youtu.be/<id>?t=<초>`, 5초 앞부터)가 붙습니다.
+- 채널을 처음 추가하면 이미 올라와 있던 아카이브는 건너뛰고 이후 방송부터 처리합니다.
+- 자막이 아직 없으면 매 실행마다 다시 시도하고, `subtitle_wait_hours`가 지나면 알림을 보내고 포기합니다. 요약·전송이 5번 실패해도 알림을 보내고 멈춥니다.
+- 상태는 `data/youtube.db`에 기록되며 다른 기능의 DB와 분리되어 있습니다.
+
+설정은 `config.yaml.example`의 `youtube:` 섹션을 참고하세요. 실행:
+
+```bash
+./run_youtube.sh            # 매시 실행 권장 (cron: 0 * * * *)
+./run_youtube.sh --dry-run  # 전송하지 않고 출력만, 상태도 바꾸지 않음
+```
+
+yt-dlp는 유튜브 변경에 따라 자주 업데이트되므로, 자막을 못 받으면 먼저 `pip install -U yt-dlp`를 해 보세요.

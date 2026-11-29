@@ -8,3 +8,4 @@ feedparser
 beautifulsoup4
 trafilatura
 Pillow
+yt-dlp

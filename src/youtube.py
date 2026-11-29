@@ -1,0 +1,114 @@
+"""YouTube access via yt-dlp: live-archive listing and Korean auto-subtitles."""
+import glob
+import json
+import os
+import re
+from typing import Dict, List, Optional, Tuple
+
+from loguru import logger
+
+SUB_LANGS = ["ko", "ko-orig"]
+
+
+def _ydl(opts: Dict):
+    import yt_dlp
+    return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noprogress": True, **opts})
+
+
+def list_streams(channel_url: str, limit: int) -> List[Dict]:
+    """Lists the channel's /streams tab (newest first) without per-video requests."""
+    url = channel_url.rstrip("/") + "/streams"
+    try:
+        with _ydl({"extract_flat": "in_playlist", "playlistend": limit}) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as e:
+        logger.error(f"Could not list streams for {url}: {e}")
+        return []
+    return [{"id": e.get("id"), "title": e.get("title") or "", "live_status": e.get("live_status"),
+             "duration": int(e["duration"]) if e.get("duration") else None}
+            for e in (info.get("entries") or [])[:limit] if e and e.get("id")]
+
+
+def filter_streams(entries: List[Dict], include: List[str], exclude: List[str]) -> List[Dict]:
+    """Keeps finished live broadcasts whose title passes the include/exclude regexes."""
+    result = []
+    for e in entries:
+        if e.get("live_status") != "was_live":
+            continue
+        title = e.get("title") or ""
+        if include and not any(re.search(p, title) for p in include):
+            continue
+        if any(re.search(p, title) for p in exclude):
+            continue
+        result.append(e)
+    return result
+
+
+def fetch_video_info(video_id: str) -> Optional[Dict]:
+    try:
+        with _ydl({"skip_download": True}) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+    except Exception as e:
+        logger.error(f"Could not fetch info for {video_id}: {e}")
+        return None
+    return {"upload_date": info.get("upload_date"),
+            "duration": int(info["duration"]) if info.get("duration") else None}
+
+
+def fetch_subtitles(video_id: str, workdir: str) -> Optional[List[Tuple[int, str]]]:
+    """Downloads Korean (manual or auto) json3 subtitles; None if there are none yet."""
+    opts = {
+        "skip_download": True,
+        "writesubtitles": True,
+        "writeautomaticsub": True,
+        "subtitleslangs": SUB_LANGS,
+        "subtitlesformat": "json3",
+        "outtmpl": os.path.join(workdir, "%(id)s.%(ext)s"),
+    }
+    try:
+        with _ydl(opts) as ydl:
+            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+    except Exception as e:
+        logger.error(f"Subtitle download failed for {video_id}: {e}")
+        return None
+    for lang in SUB_LANGS:
+        path = os.path.join(workdir, f"{video_id}.{lang}.json3")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                lines = parse_json3(json.load(f))
+            return lines or None
+    leftovers = glob.glob(os.path.join(workdir, f"{video_id}.*"))
+    logger.info(f"No Korean subtitles yet for {video_id} (files: {leftovers})")
+    return None
+
+
+def parse_json3(data: Dict) -> List[Tuple[int, str]]:
+    """Returns (start ms, text) per caption event, skipping empty/newline-only events."""
+    lines = []
+    for event in data.get("events") or []:
+        segs = event.get("segs")
+        if not segs:
+            continue
+        text = "".join(s.get("utf8", "") for s in segs).replace("\n", " ")
+        text = re.sub(r"\s+", " ", text).strip()
+        if text:
+            lines.append((int(event.get("tStartMs", 0)), text))
+    return lines
+
+
+def group_lines(lines: List[Tuple[int, str]], window_sec: int = 30) -> List[Tuple[int, str]]:
+    """Merges caption lines into windows of `window_sec`, each starting at its first line."""
+    groups: List[Tuple[int, List[str]]] = []
+    start_ms = None
+    for ms, text in lines:
+        if start_ms is None or ms - start_ms >= window_sec * 1000:
+            start_ms = ms
+            groups.append((ms // 1000, [text]))
+        else:
+            groups[-1][1].append(text)
+    return [(sec, " ".join(texts)) for sec, texts in groups]
+
+
+def format_ts(seconds: int) -> str:
+    seconds = int(seconds)
+    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"

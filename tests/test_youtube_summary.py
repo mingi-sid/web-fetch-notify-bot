@@ -1,0 +1,76 @@
+from src.youtube_summary import build_prompt, render, ts_link
+
+V = {"id": "vid", "title": "방송", "duration": 1000, "upload_date": "20261126"}
+
+
+def test_ts_link_offset_and_clamp():
+    assert ts_link("vid", 100, 1000) == '<a href="https://youtu.be/vid?t=95">00:01:40</a>'
+    assert 't=0"' in ts_link("vid", 3, 1000)
+    assert ts_link("vid", "x", 1000) == ""
+
+
+def test_render_clamps_bad_timestamps():
+    s = {"topics": [{"t": 99999, "title": "a"}, {"t": -4, "title": "b"}, {"t": "x", "title": "c"}], "mentions": []}
+    out = "".join(render("monitor", V, s, "XSFM"))
+    assert "t=995" in out and "t=0" in out and "• c" in out
+
+
+def test_render_monitor_no_mentions():
+    out = "".join(render("monitor", V, {"topics": [], "mentions": []}, "XSFM"))
+    assert "관련 언급 없음" in out and "자동 자막" in out
+
+
+def test_render_monitor_splits_direct_and_topic():
+    s = {"topics": [], "mentions": [
+        {"t": 20, "kind": "topic", "target": "산재", "summary": "s", "quote": "q"},
+        {"t": 10, "kind": "direct", "target": "정의당", "summary": "s", "quote": "q"}]}
+    out = "".join(render("monitor", V, s, "XSFM"))
+    assert out.index("🎯") < out.index("정의당") < out.index("📌") < out.index("산재")
+
+
+def test_render_escapes_html():
+    s = {"topics": [{"t": 1, "title": "<b>&", "summary": "x", "opinion": None}]}
+    assert "&lt;b&gt;&amp;" in "".join(render("support", V, s, "민하"))
+
+
+def test_render_support_opinion_and_header():
+    s = {"topics": [{"t": 1, "title": "금리", "summary": "인상", "opinion": "서민 부담"}]}
+    out = "".join(render("support", V, s, "민하"))
+    assert "민하" in out and "2026-11-26" in out and "💬 서민 부담" in out
+
+
+def test_render_splits_long_output():
+    s = {"topics": [{"t": i, "title": "가" * 300, "summary": "나" * 300, "opinion": None} for i in range(30)]}
+    msgs = render("support", V, s, "민하")
+    assert len(msgs) > 1 and all(len(m) <= 4096 for m in msgs)
+
+
+def test_build_prompt_contains_lines_and_interests():
+    system, prompt = build_prompt("monitor", V, [(65, "안녕")], {"parties": ["정의당"], "topics": ["산재"]})
+    assert "[00:01:05] 안녕" in prompt and "정의당" in system + prompt and "산재" in system + prompt
+
+
+def test_render_huge_field_keeps_html_valid():
+    import re
+    s = {"topics": [], "mentions": [
+        {"t": 10, "kind": "direct", "target": "정의당", "summary": "s", "quote": "<&>" * 3000}]}
+    msgs = render("monitor", V, s, "XSFM")
+    assert all(len(m) <= 4096 for m in msgs)
+    for m in msgs:
+        assert not re.search(r"&(?!(amp|lt|gt);)", m)
+        assert m.count("<a ") == m.count("</a>") and m.count("<b>") == m.count("</b>")
+
+
+def test_render_monitor_groups_topics_by_corner():
+    s = {"topics": [{"t": 1, "corner": "뉴스 브리핑", "title": "a"},
+                    {"t": 2, "corner": "뉴스 브리핑", "title": "b"},
+                    {"t": 3, "corner": "대담 <x>", "title": "c"},
+                    {"t": 4, "title": "d"}], "mentions": []}
+    out = "".join(render("monitor", V, s, "XSFM"))
+    assert out.count("[뉴스 브리핑]") == 1 and "[대담 &lt;x&gt;]" in out
+    assert out.index("[뉴스 브리핑]") < out.index("• <a") < out.index("[대담") < out.index("</a> d")
+
+
+def test_monitor_prompt_asks_for_corner_and_proportional_length():
+    system, _ = build_prompt("monitor", V, [(0, "x")], {})
+    assert '"corner"' in system and "예고" in system
