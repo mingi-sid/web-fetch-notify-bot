@@ -34,3 +34,7 @@ sent_news.db
 .DS_Store
 Thumbs.db
 config/config.yaml
+
+# YouTube cookies (login credentials)
+config/youtube_cookies.txt
+*cookies*.txt

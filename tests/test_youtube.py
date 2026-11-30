@@ -35,3 +35,18 @@ def test_group_lines_30s_windows():
 def test_format_ts():
     assert format_ts(0) == "00:00:00"
     assert format_ts(3725) == "01:02:05"
+
+
+def test_ydl_opts_adds_cookiefile_when_configured(tmp_path):
+    from src import youtube
+    youtube.configure(cookies_file=None)
+    assert "cookiefile" not in youtube._ydl_opts({})
+    youtube.configure(cookies_file=str(tmp_path / "c.txt"))
+    assert youtube._ydl_opts({})["cookiefile"] == str(tmp_path / "c.txt")
+    youtube.configure(cookies_file=None)
+
+
+def test_is_blocked_error():
+    from src.youtube import is_blocked_error
+    assert is_blocked_error("ERROR: [youtube] x: Sign in to confirm you’re not a bot. This helps")
+    assert not is_blocked_error("ERROR: Unable to download webpage: timed out")

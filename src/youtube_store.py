@@ -35,6 +35,7 @@ def setup_database():
                 sent_at TEXT
             )
         ''')
+        conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     logger.info(f"YouTube database setup complete. Path: {DB_PATH}")
 
 
@@ -73,3 +74,17 @@ def set_status(video_id: str, status: str):
             conn.execute("UPDATE videos SET status = ?, sent_at = ? WHERE video_id = ?", (status, _now(), video_id))
         else:
             conn.execute("UPDATE videos SET status = ? WHERE video_id = ?", (status, video_id))
+
+
+def get_meta(key: str) -> Optional[str]:
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_meta(key: str, value: Optional[str]):
+    with _connect() as conn:
+        if value is None:
+            conn.execute("DELETE FROM meta WHERE key = ?", (key,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))

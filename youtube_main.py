@@ -6,6 +6,7 @@ YouTube live-archive summaries.
 """
 import argparse
 import asyncio
+import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
@@ -16,11 +17,14 @@ from main import setup_logging, load_config
 from src import notifier, youtube, youtube_store, youtube_summary
 from src.llm import LLMClient
 
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SCAN_LIMIT = 10
 DEFAULT_SUBTITLE_WAIT_HOURS = 24
 MAX_ATTEMPTS = 5
 WINDOW_SEC = 30
 COVERAGE_WARN_RATIO = 0.8
+BLOCK_NOTICE_KEY = "blocked_notice_at"
+BLOCK_NOTICE_INTERVAL = timedelta(hours=24)
 
 
 def _discover(channel_id: str, channel: Dict, scan_limit: int, dry_run: bool):
@@ -59,14 +63,36 @@ async def _notice(telegram_conf: Dict, chat_id: str, channel_name: str, row: Dic
     await notifier.send_messages(telegram_conf["bot_token"], chat_id, [message])
 
 
+async def _block_notice(ctx: Dict, chat_id: str, now: datetime):
+    """Tells the user YouTube is blocking us, at most once per BLOCK_NOTICE_INTERVAL."""
+    last = youtube_store.get_meta(BLOCK_NOTICE_KEY)
+    if last and now - datetime.fromisoformat(last) < BLOCK_NOTICE_INTERVAL:
+        return
+    message = ("⚠️ 유튜브가 자막 요청을 봇으로 의심해 차단하고 있습니다. "
+               "config.yaml의 youtube.cookies_file에 쿠키 파일을 지정해 주세요. 대기 중인 방송은 계속 재시도합니다.")
+    if ctx["dry_run"]:
+        print(message)
+        return
+    youtube_store.set_meta(BLOCK_NOTICE_KEY, now.isoformat())
+    await notifier.send_messages(ctx["telegram"]["bot_token"], chat_id, [message])
+
+
 async def _process(row: Dict, channel: Dict, ctx: Dict, now: datetime):
     video_id = row["video_id"]
     name = channel.get("name", row["channel_id"])
     chat_id = channel.get("chat_id", ctx["telegram"]["chat_id"])
     dry_run = ctx["dry_run"]
 
-    with tempfile.TemporaryDirectory() as workdir:
-        lines = youtube.fetch_subtitles(video_id, workdir)
+    try:
+        with tempfile.TemporaryDirectory() as workdir:
+            lines = youtube.fetch_subtitles(video_id, workdir)
+    except youtube.SubtitleFetchError as e:
+        # A failed download says nothing about whether subtitles exist: keep retrying, never give up.
+        if e.blocked:
+            await _block_notice(ctx, chat_id, now)
+        return
+    if not dry_run and youtube_store.get_meta(BLOCK_NOTICE_KEY):
+        youtube_store.set_meta(BLOCK_NOTICE_KEY, None)  # downloads work again
 
     if not lines:
         first_seen = datetime.fromisoformat(row["first_seen_at"])
@@ -123,6 +149,13 @@ async def run_once(config: Dict, llm, dry_run: bool = False, now: Optional[datet
         "dry_run": dry_run,
     }
     scan_limit = yt_conf.get("scan_limit", DEFAULT_SCAN_LIMIT)
+    cookies = yt_conf.get("cookies_file")
+    if cookies and not os.path.isabs(cookies):
+        cookies = os.path.join(PROJECT_ROOT, cookies)
+    if cookies and not os.path.exists(cookies):
+        logger.error(f"youtube.cookies_file not found: {cookies}; continuing without cookies.")
+        cookies = None
+    youtube.configure(cookies_file=cookies)
 
     for channel_id, channel in channels.items():
         _discover(channel_id, channel, scan_limit, dry_run)

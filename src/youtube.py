@@ -8,11 +8,38 @@ from typing import Dict, List, Optional, Tuple
 from loguru import logger
 
 SUB_LANGS = ["ko", "ko-orig"]
+_BLOCK_MARKERS = ("confirm you", "not a bot", "Sign in to confirm")
+
+_settings: Dict = {"cookies_file": None}
+
+
+class SubtitleFetchError(Exception):
+    """Subtitle download failed (as opposed to no subtitles existing yet)."""
+
+    def __init__(self, message: str, blocked: bool = False):
+        super().__init__(message)
+        self.blocked = blocked
+
+
+def configure(cookies_file: Optional[str] = None):
+    """Sets options shared by every yt-dlp call (e.g. a Netscape cookies.txt for bot checks)."""
+    _settings["cookies_file"] = cookies_file
+
+
+def is_blocked_error(message: str) -> bool:
+    return any(marker in message for marker in _BLOCK_MARKERS)
+
+
+def _ydl_opts(opts: Dict) -> Dict:
+    base = {"quiet": True, "no_warnings": True, "noprogress": True}
+    if _settings["cookies_file"]:
+        base["cookiefile"] = _settings["cookies_file"]
+    return {**base, **opts}
 
 
 def _ydl(opts: Dict):
     import yt_dlp
-    return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noprogress": True, **opts})
+    return yt_dlp.YoutubeDL(_ydl_opts(opts))
 
 
 def list_streams(channel_url: str, limit: int) -> List[Dict]:
@@ -56,7 +83,10 @@ def fetch_video_info(video_id: str) -> Optional[Dict]:
 
 
 def fetch_subtitles(video_id: str, workdir: str) -> Optional[List[Tuple[int, str]]]:
-    """Downloads Korean (manual or auto) json3 subtitles; None if there are none yet."""
+    """
+    Downloads Korean (manual or auto) json3 subtitles; None if there are none yet.
+    Raises SubtitleFetchError when the download itself fails (blocked=True for bot checks).
+    """
     opts = {
         "skip_download": True,
         "writesubtitles": True,
@@ -70,7 +100,7 @@ def fetch_subtitles(video_id: str, workdir: str) -> Optional[List[Tuple[int, str
             ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
     except Exception as e:
         logger.error(f"Subtitle download failed for {video_id}: {e}")
-        return None
+        raise SubtitleFetchError(str(e), blocked=is_blocked_error(str(e))) from e
     for lang in SUB_LANGS:
         path = os.path.join(workdir, f"{video_id}.{lang}.json3")
         if os.path.exists(path):
