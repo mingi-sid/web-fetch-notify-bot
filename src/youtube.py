@@ -31,7 +31,9 @@ def is_blocked_error(message: str) -> bool:
 
 
 def _ydl_opts(opts: Dict) -> Dict:
-    base = {"quiet": True, "no_warnings": True, "noprogress": True}
+    # Subtitles/metadata only: with cookies but no JS runtime YouTube may expose no video formats,
+    # which would otherwise abort the whole extraction.
+    base = {"quiet": True, "no_warnings": True, "noprogress": True, "ignore_no_formats_error": True}
     if _settings["cookies_file"]:
         base["cookiefile"] = _settings["cookies_file"]
     return {**base, **opts}

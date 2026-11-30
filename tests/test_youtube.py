@@ -50,3 +50,8 @@ def test_is_blocked_error():
     from src.youtube import is_blocked_error
     assert is_blocked_error("ERROR: [youtube] x: Sign in to confirm you’re not a bot. This helps")
     assert not is_blocked_error("ERROR: Unable to download webpage: timed out")
+
+
+def test_ydl_opts_tolerates_missing_formats():
+    from src import youtube
+    assert youtube._ydl_opts({})["ignore_no_formats_error"] is True
