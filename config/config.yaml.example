@@ -132,6 +132,7 @@ youtube:
   #   chat_id: "..."
   scan_limit: 10                   # 채널마다 /streams 탭에서 확인할 최근 영상 수
   subtitle_wait_hours: 24          # 처음 발견 후 이 시간이 지나도 자막이 없으면 포기하고 알림
+  # cookies_file: "config/youtube_cookies.txt"  # 유튜브 봇 확인 차단 시 브라우저에서 내보낸 cookies.txt (상대경로는 프로젝트 기준)
   # model: "claude-sonnet-5-5"     # 현재 llm.provider용 모델명. 생략하면 llm.<provider>.digest_model
   interests:                       # 감시 의제 예시 (LLM이 목록 밖의 관련 의제도 넓게 포착)
     parties: ["정의당", "진보당", "녹색당", "노동당", "기본소득당", "사회민주당"]

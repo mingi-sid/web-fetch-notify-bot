@@ -28,7 +28,12 @@ def env(tmp_path, monkeypatch):
     e = SimpleNamespace(streams=[], subtitles=[(0, "안녕")], send_ok=True, sent=[], store=youtube_store)
 
     monkeypatch.setattr(youtube_main.youtube, "list_streams", lambda url, limit: list(e.streams))
-    monkeypatch.setattr(youtube_main.youtube, "fetch_subtitles", lambda vid, wd: e.subtitles)
+    def fake_subs(vid, wd):
+        if isinstance(e.subtitles, Exception):
+            raise e.subtitles
+        return e.subtitles
+
+    monkeypatch.setattr(youtube_main.youtube, "fetch_subtitles", fake_subs)
     monkeypatch.setattr(youtube_main.youtube, "fetch_video_info",
                         lambda vid: {"upload_date": "20261126", "duration": 1000})
     monkeypatch.setattr(youtube_main.youtube_summary, "summarize",
@@ -107,3 +112,30 @@ def test_dry_run_changes_nothing(env, capsys):
     env.streams = [_stream("a")]
     _run(dry_run=True)
     assert env.store.has_channel("xsfm") is False and env.sent == []
+
+
+def test_blocked_download_never_gives_up_and_notifies_once_per_day(env):
+    from src.youtube import SubtitleFetchError
+    env.streams = [_stream("a")]
+    _run()
+    env.streams = [_stream("b"), _stream("a")]
+    env.subtitles = SubtitleFetchError("Sign in to confirm you're not a bot", blocked=True)
+    now = datetime.now(timezone.utc)
+    _run(now=now + timedelta(hours=1))
+    _run(now=now + timedelta(hours=2))
+    _run(now=now + timedelta(hours=20))
+    assert _status("b") == "pending"
+    blocked = [m for m in env.sent if "차단" in m[0]]
+    assert len(blocked) == 1 and "자막이 없어" not in "".join(m[0] for m in env.sent)
+    _run(now=now + timedelta(hours=26))
+    assert len([m for m in env.sent if "차단" in m[0]]) == 2
+
+
+def test_other_download_error_does_not_start_give_up_clock(env):
+    from src.youtube import SubtitleFetchError
+    env.streams = [_stream("a")]
+    _run()
+    env.streams = [_stream("b"), _stream("a")]
+    env.subtitles = SubtitleFetchError("timed out", blocked=False)
+    _run(now=datetime.now(timezone.utc) + timedelta(hours=30))
+    assert _status("b") == "pending" and env.sent == []
