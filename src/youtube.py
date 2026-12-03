@@ -1,5 +1,4 @@
 """YouTube access via yt-dlp: live-archive listing and Korean auto-subtitles."""
-import glob
 import json
 import os
 import re
@@ -84,34 +83,39 @@ def fetch_video_info(video_id: str) -> Optional[Dict]:
             "duration": int(info["duration"]) if info.get("duration") else None}
 
 
-def fetch_subtitles(video_id: str, workdir: str) -> Optional[List[Tuple[int, str]]]:
+def pick_subtitle_url(info: Dict) -> Optional[Tuple[str, str]]:
+    """Returns (lang, json3 url) preferring manual over auto captions, in SUB_LANGS order."""
+    for key in ("subtitles", "automatic_captions"):
+        tracks = info.get(key) or {}
+        for lang in SUB_LANGS:
+            for t in tracks.get(lang) or []:
+                if t.get("ext") == "json3" and t.get("url"):
+                    return lang, t["url"]
+    return None
+
+
+def fetch_subtitles(video_id: str, workdir: str = "") -> Optional[List[Tuple[int, str]]]:
     """
-    Downloads Korean (manual or auto) json3 subtitles; None if there are none yet.
-    Raises SubtitleFetchError when the download itself fails (blocked=True for bot checks).
+    Fetches Korean (manual or auto) json3 subtitles; None if there are none yet.
+    Reads the caption URL from the metadata instead of yt-dlp's download step, which writes
+    nothing when YouTube exposes no video formats (e.g. cookies without a JS runtime).
+    Raises SubtitleFetchError when the request itself fails (blocked=True for bot checks).
     """
-    opts = {
-        "skip_download": True,
-        "writesubtitles": True,
-        "writeautomaticsub": True,
-        "subtitleslangs": SUB_LANGS,
-        "subtitlesformat": "json3",
-        "outtmpl": os.path.join(workdir, "%(id)s.%(ext)s"),
-    }
     try:
-        with _ydl(opts) as ydl:
-            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+        with _ydl({"skip_download": True}) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+            picked = pick_subtitle_url(info or {})
+            if not picked:
+                logger.info(f"No Korean subtitles yet for {video_id}")
+                return None
+            lang, url = picked
+            data = json.loads(ydl.urlopen(url).read().decode("utf-8"))
     except Exception as e:
         logger.error(f"Subtitle download failed for {video_id}: {e}")
         raise SubtitleFetchError(str(e), blocked=is_blocked_error(str(e))) from e
-    for lang in SUB_LANGS:
-        path = os.path.join(workdir, f"{video_id}.{lang}.json3")
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lines = parse_json3(json.load(f))
-            return lines or None
-    leftovers = glob.glob(os.path.join(workdir, f"{video_id}.*"))
-    logger.info(f"No Korean subtitles yet for {video_id} (files: {leftovers})")
-    return None
+    lines = parse_json3(data)
+    logger.info(f"{video_id}: fetched {lang} subtitles ({len(lines)} lines)")
+    return lines or None
 
 
 def parse_json3(data: Dict) -> List[Tuple[int, str]]:
