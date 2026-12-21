@@ -28,3 +28,13 @@ def test_attempts_and_status(store):
     assert store.record_attempt("v1") == 2
     store.set_status("v1", "sent")
     assert store.get_pending() == []
+
+
+def test_link_summary_cache(store):
+    assert store.get_link_summary("v1") is None
+    store.add_video("v9", "ch", "t", None, "pending")
+    store.save_link_summary("v1", ["가나다", "<b>x</b>"])
+    assert store.get_link_summary("v1") == ["가나다", "<b>x</b>"]
+    store.save_link_summary("v1", ["새것"])
+    assert store.get_link_summary("v1") == ["새것"]
+    assert [r["video_id"] for r in store.get_pending()] == ["v9"]

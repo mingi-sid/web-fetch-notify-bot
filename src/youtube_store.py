@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -35,6 +36,10 @@ def setup_database():
                 sent_at TEXT
             )
         ''')
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS link_summaries ("
+            "video_id TEXT PRIMARY KEY, messages TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
         conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     logger.info(f"YouTube database setup complete. Path: {DB_PATH}")
 
@@ -88,3 +93,17 @@ def set_meta(key: str, value: Optional[str]):
             conn.execute("DELETE FROM meta WHERE key = ?", (key,))
         else:
             conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+
+def get_link_summary(video_id: str) -> Optional[List[str]]:
+    with _connect() as conn:
+        row = conn.execute("SELECT messages FROM link_summaries WHERE video_id = ?", (video_id,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def save_link_summary(video_id: str, messages: List[str]) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO link_summaries (video_id, messages, created_at) VALUES (?, ?, ?)",
+            (video_id, json.dumps(messages, ensure_ascii=False), _now()),
+        )
