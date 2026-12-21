@@ -1,6 +1,7 @@
 """Prompts and Telegram rendering for YouTube live-archive summaries."""
 
 import html
+import re
 from typing import Dict, List, Optional, Tuple
 
 from src.youtube import format_ts
@@ -9,6 +10,7 @@ MAX_MESSAGE_LEN = 4096
 LINK_OFFSET_SEC = 5
 # Per-field cap: even if every char escapes to 5 ('&amp;'), a block of 3 fields + link stays < 4096.
 MAX_FIELD_LEN = 250
+MAX_QUOTES = 5
 
 _COMMON_RULES = """\
 - 입력은 유튜브 라이브 방송의 한국어 자동 생성 자막이며, 각 줄은 `[HH:MM:SS] 텍스트` 형식입니다.
@@ -66,11 +68,11 @@ _LINK_SYSTEM = """\
 {common}
 
 출력 형식:
-{{"overview": "영상 전체 내용을 한 문단으로 요약",
+{{"overview": "영상 전체 내용을 한 문단으로 요약. 가장 중요한 부분(핵심 사실·결론·쟁점)은 **이렇게** 별표 두 개로 감싸 강조",
  "claims": [{{"t": 정수, "speaker": "발언자(모르면 null)", "text": "출연자의 주장 1~2문장"}}],
  "quotes": [{{"t": 정수, "speaker": "발언자(모르면 null)", "quote": "핵심 발언을 자막 원문에 가깝게(지어내지 말 것)"}}],
  "rebuttals": [{{"t": 정수, "against": "누구의 어떤 주장에 대한 것인지", "text": "재반박·비판 내용 1~2문장", "quote": "해당 발언(없으면 null)"}}]}}
-claims·quotes·rebuttals는 영상 순서대로 적습니다. 반대 주장에 대한 재반박이나 비판 발언이 없으면 rebuttals는 빈 배열입니다.
+claims·quotes·rebuttals는 영상 순서대로 적습니다. quotes는 가장 중요한 발언만 골라 최대 5개를 넘지 않게 적습니다. 반대 주장에 대한 재반박이나 비판 발언이 없으면 rebuttals는 빈 배열입니다.
 """
 
 
@@ -121,7 +123,7 @@ def _seconds(value) -> Optional[int]:
     return None
 
 
-def ts_link(video_id: str, sec, duration: Optional[int]) -> str:
+def ts_link(video_id: str, sec, duration: Optional[int], hours: bool = True) -> str:
     """`<a>` to the moment `sec`, started a few seconds early; '' if `sec` isn't a number."""
     sec = _seconds(sec)
     if sec is None:
@@ -130,11 +132,11 @@ def ts_link(video_id: str, sec, duration: Optional[int]) -> str:
     if duration:
         sec = min(sec, duration)
     target = max(0, sec - LINK_OFFSET_SEC)
-    return f'<a href="https://youtu.be/{video_id}?t={target}">{format_ts(sec)}</a>'
+    return f'<a href="https://youtu.be/{video_id}?t={target}">{format_ts(sec, hours)}</a>'
 
 
 def _bullet(video: Dict, t, text: str) -> str:
-    link = ts_link(video["id"], t, video.get("duration"))
+    link = ts_link(video["id"], t, video.get("duration"), hours=not video.get("_compact_ts"))
     return f"• {link} {text}" if link else f"• {text}"
 
 
@@ -144,7 +146,7 @@ def _header(video: Dict, channel_name: str) -> str:
         date = f"{date[:4]}-{date[4:6]}-{date[6:]}"
     meta = [
         p
-        for p in (date, format_ts(video["duration"]) if video.get("duration") else "")
+        for p in (date, format_ts(video["duration"], not video.get("_compact_ts")) if video.get("duration") else "")
         if p
     ]
     meta.append(f'<a href="https://youtu.be/{video["id"]}">영상</a>')
@@ -187,16 +189,19 @@ def _speaker(item: Dict) -> str:
 
 
 def _render_link(video: Dict, summary: Dict, channel_name: str) -> List[str]:
+    if video.get("duration") and video["duration"] < 3600:
+        video = {**video, "_compact_ts": True}  # under an hour: MM:SS instead of HH:MM:SS
     blocks = [_header(video, channel_name), ""]
     if summary.get("overview"):
         text = html.escape(str(summary["overview"])[:1500], quote=False)
+        text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text, flags=re.S).replace("**", "")
         blocks += ["📝 <b>전체 요약</b>", text, ""]
     claims = _dicts(summary.get("claims"))
     if claims:
         blocks.append("🗣 <b>출연자의 주장</b>")
         blocks += [_bullet(video, c.get("t"), _speaker(c) + _esc(c.get("text"))) for c in claims]
         blocks.append("")
-    quotes = _dicts(summary.get("quotes"))
+    quotes = _dicts(summary.get("quotes"))[:MAX_QUOTES]
     if quotes:
         blocks.append("💬 <b>핵심 발언</b>")
         blocks += [_bullet(video, q.get("t"), f"{_speaker(q)}“{_esc(q.get('quote'))}”") for q in quotes]
