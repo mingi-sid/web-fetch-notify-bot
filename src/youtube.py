@@ -80,7 +80,9 @@ def fetch_video_info(video_id: str) -> Optional[Dict]:
         logger.error(f"Could not fetch info for {video_id}: {e}")
         return None
     return {"upload_date": info.get("upload_date"),
-            "duration": int(info["duration"]) if info.get("duration") else None}
+            "duration": int(info["duration"]) if info.get("duration") else None,
+            "title": info.get("title"),
+            "channel": info.get("channel") or info.get("uploader")}
 
 
 def pick_subtitle_url(info: Dict) -> Optional[Tuple[str, str]]:
