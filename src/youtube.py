@@ -147,6 +147,9 @@ def group_lines(lines: List[Tuple[int, str]], window_sec: int = 30) -> List[Tupl
     return [(sec, " ".join(texts)) for sec, texts in groups]
 
 
-def format_ts(seconds: int) -> str:
+def format_ts(seconds: int, hours: bool = True) -> str:
+    """HH:MM:SS, or MM:SS when `hours` is False."""
     seconds = int(seconds)
+    if not hours:
+        return f"{seconds // 60:02d}:{seconds % 60:02d}"
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"

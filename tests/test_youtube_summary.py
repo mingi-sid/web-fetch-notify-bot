@@ -108,3 +108,33 @@ def test_render_link_escapes_and_splits():
     msgs = render("link", V, s, "c")
     assert "&lt;b&gt;&amp;" in msgs[0]
     assert len(msgs) > 1 and all(len(m) <= 4096 for m in msgs)
+
+
+def test_link_overview_bold_markers_become_html_bold():
+    s = {"overview": "일반 **중요 부분** 일반 <i>&"}
+    out = "".join(render("link", V, s, "c"))
+    assert "<b>중요 부분</b>" in out and "&lt;i&gt;&amp;" in out and "**" not in out
+
+
+def test_link_prompt_asks_bold_and_max_five_quotes():
+    system, _ = build_prompt("link", V, [(0, "a")], {})
+    assert "**" in system and "5개" in system
+
+
+def test_link_quotes_capped_at_five():
+    s = {"quotes": [{"t": i, "quote": f"발언{i}"} for i in range(8)]}
+    out = "".join(render("link", V, s, "c"))
+    assert "발언4" in out and "발언5" not in out
+
+
+def test_link_short_video_omits_hours():
+    out = "".join(render("link", V, {"claims": [{"t": 65, "text": "a"}]}, "c"))  # V duration 1000s
+    assert ">01:05</a>" in out and "00:01:05" not in out and "00:16:40" not in out and "16:40" in out
+
+
+def test_link_long_video_keeps_hours_and_other_modes_unchanged():
+    long_v = {**V, "duration": 4000}
+    assert ">00:01:05</a>" in "".join(render("link", long_v, {"claims": [{"t": 65, "text": "a"}]}, "c"))
+    assert ">00:01:40</a>" in ts_link("vid", 100, 1000)
+    unknown = {**V, "duration": None}
+    assert ">00:01:05</a>" in "".join(render("link", unknown, {"claims": [{"t": 65, "text": "a"}]}, "c"))
