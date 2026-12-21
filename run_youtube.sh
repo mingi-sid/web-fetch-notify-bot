@@ -4,6 +4,7 @@
 #   ./run_youtube.sh            -> find new live archives, summarize, send
 #   ./run_youtube.sh --dry-run  -> print instead of sending
 
+export PATH="$HOME/.deno/bin:$PATH"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$PROJECT_DIR"
 
