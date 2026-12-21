@@ -60,6 +60,20 @@ topics는 방송 순서대로 빠짐없이 적습니다. "corner"는 그 주제�
 {mention_rules}"""
 
 
+_LINK_SYSTEM = """\
+당신은 유튜브 영상을 정리하는 편집자입니다. 독자는 영상을 보기 전에 내용을 빠르게 파악하려 합니다.
+출연자가 무엇을 주장했는지, 어떤 발언이 핵심인지, 반대 주장에 어떻게 재반박·비판했는지 정리하세요.
+{common}
+
+출력 형식:
+{{"overview": "영상 전체 내용을 한 문단으로 요약",
+ "claims": [{{"t": 정수, "speaker": "발언자(모르면 null)", "text": "출연자의 주장 1~2문장"}}],
+ "quotes": [{{"t": 정수, "speaker": "발언자(모르면 null)", "quote": "핵심 발언을 자막 원문에 가깝게(지어내지 말 것)"}}],
+ "rebuttals": [{{"t": 정수, "against": "누구의 어떤 주장에 대한 것인지", "text": "재반박·비판 내용 1~2문장", "quote": "해당 발언(없으면 null)"}}]}}
+claims·quotes·rebuttals는 영상 순서대로 적습니다. 반대 주장에 대한 재반박이나 비판 발언이 없으면 rebuttals는 빈 배열입니다.
+"""
+
+
 def build_prompt(
     mode: str, video: Dict, grouped: List[Tuple[int, str]], interests: Dict
 ) -> Tuple[str, str]:
@@ -67,7 +81,7 @@ def build_prompt(
         parties=", ".join(interests.get("parties") or []) or "(없음)",
         topics=", ".join(interests.get("topics") or []) or "(없음)",
     )
-    template = _MONITOR_SYSTEM if mode == "monitor" else _SUPPORT_SYSTEM
+    template = {"monitor": _MONITOR_SYSTEM, "link": _LINK_SYSTEM}.get(mode, _SUPPORT_SYSTEM)
     system = template.format(common=_COMMON_RULES, mention_rules=mention_rules)
     body = "\n".join(f"[{format_ts(sec)}] {text}" for sec, text in grouped)
     prompt = f"방송 제목: {video.get('title', '')}\n\n자막:\n{body}"
@@ -164,6 +178,42 @@ def _mention_blocks(video: Dict, mentions: List[Dict], show_empty: bool) -> List
     return blocks
 
 
+def _dicts(value) -> List[Dict]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _speaker(item: Dict) -> str:
+    return f"<b>{_esc(item.get('speaker'))}</b>: " if item.get("speaker") else ""
+
+
+def _render_link(video: Dict, summary: Dict, channel_name: str) -> List[str]:
+    blocks = [_header(video, channel_name), ""]
+    if summary.get("overview"):
+        text = html.escape(str(summary["overview"])[:1500], quote=False)
+        blocks += ["📝 <b>전체 요약</b>", text, ""]
+    claims = _dicts(summary.get("claims"))
+    if claims:
+        blocks.append("🗣 <b>출연자의 주장</b>")
+        blocks += [_bullet(video, c.get("t"), _speaker(c) + _esc(c.get("text"))) for c in claims]
+        blocks.append("")
+    quotes = _dicts(summary.get("quotes"))
+    if quotes:
+        blocks.append("💬 <b>핵심 발언</b>")
+        blocks += [_bullet(video, q.get("t"), f"{_speaker(q)}“{_esc(q.get('quote'))}”") for q in quotes]
+        blocks.append("")
+    rebuttals = _dicts(summary.get("rebuttals"))
+    if rebuttals:
+        blocks.append("↩️ <b>반대 주장에 대한 재반박·비판</b>")
+        for r in rebuttals:
+            line = _bullet(video, r.get("t"), f"<b>{_esc(r.get('against'))}</b> → {_esc(r.get('text'))}")
+            if r.get("quote"):
+                line += f"\n  “{_esc(r.get('quote'))}”"
+            blocks.append(line)
+        blocks.append("")
+    blocks.append("<i>자동 자막 기반이라 인명·당명이 틀릴 수 있습니다.</i>")
+    return _split(blocks)
+
+
 def _split(blocks: List[str]) -> List[str]:
     """Joins blocks with newlines into messages of at most MAX_MESSAGE_LEN chars."""
     messages, current = [], ""
@@ -181,6 +231,8 @@ def _split(blocks: List[str]) -> List[str]:
 
 
 def render(mode: str, video: Dict, summary: Dict, channel_name: str) -> List[str]:
+    if mode == "link":
+        return _render_link(video, summary, channel_name)
     topics = [t for t in summary.get("topics") or [] if isinstance(t, dict)]
     mentions = summary.get("mentions") or []
     blocks = [_header(video, channel_name), ""]

@@ -8,6 +8,9 @@ export PATH="$HOME/.deno/bin:$PATH"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$PROJECT_DIR"
 
+# cron has a minimal PATH; let yt-dlp find deno (JS runtime) if installed.
+export PATH="$HOME/.deno/bin:$PATH"
+
 if [ -f ".venv/bin/activate" ]; then
     source .venv/bin/activate
 fi

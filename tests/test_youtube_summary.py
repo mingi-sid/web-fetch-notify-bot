@@ -74,3 +74,37 @@ def test_render_monitor_groups_topics_by_corner():
 def test_monitor_prompt_asks_for_corner_and_proportional_length():
     system, _ = build_prompt("monitor", V, [(0, "x")], {})
     assert '"corner"' in system and "예고" in system
+
+
+LINK = {
+    "overview": "전체 내용입니다.",
+    "claims": [{"t": 10, "speaker": "홍길동", "text": "주장 A"}],
+    "quotes": [{"t": 20, "speaker": "홍길동", "quote": "핵심 발언 A"}],
+    "rebuttals": [{"t": 30, "against": "상대 주장", "text": "재반박 내용", "quote": "비판 발언"}],
+}
+
+
+def test_build_prompt_link_asks_four_sections():
+    system, _ = build_prompt("link", V, [(0, "a")], {})
+    for key in ("overview", "claims", "quotes", "rebuttals"):
+        assert key in system
+
+
+def test_render_link_sections_in_order():
+    out = "".join(render("link", V, LINK, "채널"))
+    assert out.index("전체 요약") < out.index("주장") < out.index("핵심 발언") < out.index("재반박")
+    assert "채널" in out and "t=5" in out and "t=25" in out and "t=25" in out
+
+
+def test_render_link_missing_keys_and_bad_values():
+    assert isinstance("".join(render("link", V, {}, "c")), str)
+    bad = {"claims": [None, {"t": "x", "text": "a"}], "quotes": "bad", "rebuttals": [1]}
+    out = "".join(render("link", V, bad, "c"))
+    assert "• a" in out and "핵심 발언" not in out and "재반박" not in out
+
+
+def test_render_link_escapes_and_splits():
+    s = {"overview": "<b>&", "claims": [{"t": i, "text": "가" * 300} for i in range(40)]}
+    msgs = render("link", V, s, "c")
+    assert "&lt;b&gt;&amp;" in msgs[0]
+    assert len(msgs) > 1 and all(len(m) <= 4096 for m in msgs)

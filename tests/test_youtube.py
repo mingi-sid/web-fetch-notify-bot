@@ -55,3 +55,14 @@ def test_is_blocked_error():
 def test_ydl_opts_tolerates_missing_formats():
     from src import youtube
     assert youtube._ydl_opts({})["ignore_no_formats_error"] is True
+
+
+def test_pick_subtitle_url_prefers_manual_then_lang_order():
+    from src.youtube import pick_subtitle_url
+    info = {"subtitles": {"en": [{"ext": "json3", "url": "e"}]},
+            "automatic_captions": {"ko-orig": [{"ext": "json3", "url": "o"}],
+                                   "ko": [{"ext": "vtt", "url": "v"}, {"ext": "json3", "url": "k"}]}}
+    assert pick_subtitle_url(info) == ("ko", "k")
+    info["subtitles"]["ko"] = [{"ext": "json3", "url": "m"}]
+    assert pick_subtitle_url(info) == ("ko", "m")
+    assert pick_subtitle_url({}) is None
