@@ -159,3 +159,7 @@ cron 설정 예시는 `run_digest.sh` 하단을 참고하세요. cron은 서버 
 유튜브가 "Sign in to confirm you're not a bot"으로 자막 요청을 막으면 대기 중인 방송은 포기하지 않고 계속 재시도하며, 차단 알림을 하루 한 번 보냅니다. 해결하려면 youtube.com에 로그인한 브라우저에서 확장(예: "Get cookies.txt LOCALLY")으로 Netscape 형식 `cookies.txt`를 내보내 `config/youtube_cookies.txt`에 두고 `youtube.cookies_file`에 지정하세요. 자동화가 감지되면 계정이 제재될 수 있으니 별도 계정을 권장합니다.
 
 yt-dlp는 유튜브 변경에 따라 자주 업데이트되므로, 자막을 못 받으면 먼저 `pip install -U yt-dlp`를 해 보세요.
+
+## 유튜브 링크 요약 봇
+
+`youtube_bot.py`는 허용된 텔레그램 채팅방에 유튜브 링크를 보내면 전체 요약, 출연자의 주장, 핵심 발언, 반대 주장에 대한 재반박·비판 발언으로 정리해 답장합니다. `config.yaml`의 `youtube.bot.allowed_chat_ids`를 설정하고 `./run_youtube_bot.sh`로 상주 실행합니다. 같은 봇 토큰을 다른 프로세스가 polling하면 안 됩니다.
