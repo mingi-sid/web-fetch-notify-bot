@@ -77,25 +77,29 @@ class LLMClient:
         u["thinking"] += tokens_thinking
 
     def complete(self, model: str, system: str, prompt: str, max_tokens: int = 16000,
-                 json_mode: bool = False, thinking: bool = True, stage: str = "other") -> str:
+                 json_mode: bool = False, thinking: bool = True, stage: str = "other",
+                 schema: Dict = None) -> str:
         """
         Sends a single-turn request and returns the text response.
         `thinking=False` turns Gemini's thinking down to the minimum for simple classification
         calls. Claude Haiku 4.5 (the default screening model) doesn't think unless asked, so it's
         ignored for Anthropic.
+        `schema` (Gemini response_schema) constrains the JSON shape; also ignored for Anthropic.
         """
         if self.provider == "anthropic":
             return self._complete_anthropic(model, system, prompt, max_tokens, stage)
-        return self._complete_gemini(model, system, prompt, max_tokens, json_mode, thinking, stage)
+        return self._complete_gemini(model, system, prompt, max_tokens, json_mode, thinking, stage, schema)
 
     def complete_json(self, model: str, system: str, prompt: str, max_tokens: int = 16000,
-                      thinking: bool = True, attempts: int = 2, stage: str = "other") -> Any:
+                      thinking: bool = True, attempts: int = 2, stage: str = "other",
+                      schema: Dict = None) -> Any:
         """
         Like complete(), but parses the response as JSON. Tolerates ```json fences and trailing
         text after the first JSON value; retries once if the response still can't be parsed.
         """
         for attempt in range(1, attempts + 1):
-            text = self.complete(model, system, prompt, max_tokens, json_mode=True, thinking=thinking, stage=stage)
+            text = self.complete(model, system, prompt, max_tokens, json_mode=True, thinking=thinking, stage=stage,
+                                 schema=schema)
             try:
                 return _parse_json(text)
             except ValueError as e:
@@ -126,7 +130,7 @@ class LLMClient:
         return "".join(block.text for block in response.content if block.type == "text")
 
     def _complete_gemini(self, model: str, system: str, prompt: str, max_tokens: int,
-                         json_mode: bool, thinking: bool, stage: str) -> str:
+                         json_mode: bool, thinking: bool, stage: str, schema: Dict = None) -> str:
         from google.genai import types, errors
 
         def generate(thinking_config):
@@ -137,6 +141,7 @@ class LLMClient:
                     system_instruction=system,
                     max_output_tokens=max_tokens,
                     response_mime_type="application/json" if json_mode else None,
+                    response_schema=schema,
                     thinking_config=thinking_config,
                 ),
             )

@@ -4,6 +4,8 @@ import html
 import re
 from typing import Dict, List, Optional, Tuple
 
+from loguru import logger
+
 from src.youtube import format_ts
 
 MAX_MESSAGE_LEN = 4096
@@ -76,6 +78,31 @@ claims·quotes·rebuttals는 영상 순서대로 적습니다. quotes는 가장 
 """
 
 
+def _obj(properties: Dict, required: List[str]) -> Dict:
+    return {"type": "OBJECT", "properties": properties, "required": required}
+
+
+def _list(item: Dict) -> Dict:
+    return {"type": "ARRAY", "items": item}
+
+
+_STR = {"type": "STRING"}
+_OPT_STR = {"type": "STRING", "nullable": True}
+_INT = {"type": "INTEGER"}
+
+# Without a schema the model occasionally drops the quoted words.
+_LINK_SCHEMA = _obj(
+    {
+        "overview": _STR,
+        "claims": _list(_obj({"t": _INT, "speaker": _OPT_STR, "text": _STR}, ["t", "text"])),
+        "quotes": _list(_obj({"t": _INT, "speaker": _OPT_STR, "quote": _STR}, ["t", "quote"])),
+        "rebuttals": _list(_obj({"t": _INT, "against": _STR, "text": _STR, "quote": _OPT_STR},
+                                ["t", "against", "text"])),
+    },
+    ["overview", "claims", "quotes", "rebuttals"],
+)
+
+
 def build_prompt(
     mode: str, video: Dict, grouped: List[Tuple[int, str]], interests: Dict
 ) -> Tuple[str, str]:
@@ -99,7 +126,8 @@ def summarize(
     interests: Dict,
 ) -> Dict:
     system, prompt = build_prompt(mode, video, grouped, interests)
-    result = llm.complete_json(model, system, prompt, max_tokens=16000, stage="youtube")
+    extra = {"schema": _LINK_SCHEMA} if mode == "link" else {}
+    result = llm.complete_json(model, system, prompt, max_tokens=16000, stage="youtube", **extra)
     if not isinstance(result, dict):
         raise ValueError(f"Unexpected summary shape: {type(result).__name__}")
     return result
@@ -188,6 +216,21 @@ def _speaker(item: Dict) -> str:
     return f"<b>{_esc(item.get('speaker'))}</b>: " if item.get("speaker") else ""
 
 
+def _quote_words(item) -> str:
+    if not isinstance(item, dict):
+        return ""
+    return str(item.get("quote") or "").strip() or str(item.get("text") or "").strip()
+
+
+def _quotes(video: Dict, value) -> List[Tuple[object, str, str]]:
+    """(t, speaker prefix, quote) for usable quotes; the model sometimes puts the words under "text"."""
+    items = _dicts(value)
+    if value and (len(items) != len(value) or not all(str(q.get("quote") or "").strip() for q in items)):
+        logger.warning(f"{video['id']}: quotes without a \"quote\" value: {str(value)[:2000]}")
+    usable = [(q.get("t"), _speaker(q), _quote_words(q)) for q in items if _quote_words(q)]
+    return usable[:MAX_QUOTES]
+
+
 def _render_link(video: Dict, summary: Dict, channel_name: str) -> List[str]:
     if video.get("duration") and video["duration"] < 3600:
         video = {**video, "_compact_ts": True}  # under an hour: MM:SS instead of HH:MM:SS
@@ -201,10 +244,10 @@ def _render_link(video: Dict, summary: Dict, channel_name: str) -> List[str]:
         blocks.append("🗣 <b>출연자의 주장</b>")
         blocks += [_bullet(video, c.get("t"), _speaker(c) + _esc(c.get("text"))) for c in claims]
         blocks.append("")
-    quotes = _dicts(summary.get("quotes"))[:MAX_QUOTES]
+    quotes = _quotes(video, summary.get("quotes"))
     if quotes:
         blocks.append("💬 <b>핵심 발언</b>")
-        blocks += [_bullet(video, q.get("t"), f"{_speaker(q)}“{_esc(q.get('quote'))}”") for q in quotes]
+        blocks += [_bullet(video, t, f"{speaker}“{_esc(words)}”") for t, speaker, words in quotes]
         blocks.append("")
     rebuttals = _dicts(summary.get("rebuttals"))
     if rebuttals:
