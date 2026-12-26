@@ -4,6 +4,8 @@ import html
 import re
 from typing import Dict, List, Optional, Tuple
 
+from loguru import logger
+
 from src.youtube import format_ts
 
 MAX_MESSAGE_LEN = 4096
@@ -188,6 +190,21 @@ def _speaker(item: Dict) -> str:
     return f"<b>{_esc(item.get('speaker'))}</b>: " if item.get("speaker") else ""
 
 
+def _quotes(video: Dict, value) -> List[Tuple[object, str, str]]:
+    """(t, speaker prefix, quote) for usable quotes; the model sometimes puts the words under "text"."""
+    usable, incomplete = [], False
+    for q in _dicts(value):
+        words = str(q.get("quote") or "").strip()
+        if not words:
+            incomplete = True
+            words = str(q.get("text") or "").strip()
+        if words:
+            usable.append((q.get("t"), _speaker(q), words))
+    if incomplete:
+        logger.warning(f"{video['id']}: quotes without a \"quote\" value: {str(value)[:2000]}")
+    return usable[:MAX_QUOTES]
+
+
 def _render_link(video: Dict, summary: Dict, channel_name: str) -> List[str]:
     if video.get("duration") and video["duration"] < 3600:
         video = {**video, "_compact_ts": True}  # under an hour: MM:SS instead of HH:MM:SS
@@ -201,10 +218,10 @@ def _render_link(video: Dict, summary: Dict, channel_name: str) -> List[str]:
         blocks.append("🗣 <b>출연자의 주장</b>")
         blocks += [_bullet(video, c.get("t"), _speaker(c) + _esc(c.get("text"))) for c in claims]
         blocks.append("")
-    quotes = _dicts(summary.get("quotes"))[:MAX_QUOTES]
+    quotes = _quotes(video, summary.get("quotes"))
     if quotes:
         blocks.append("💬 <b>핵심 발언</b>")
-        blocks += [_bullet(video, q.get("t"), f"{_speaker(q)}“{_esc(q.get('quote'))}”") for q in quotes]
+        blocks += [_bullet(video, t, f"{speaker}“{_esc(words)}”") for t, speaker, words in quotes]
         blocks.append("")
     rebuttals = _dicts(summary.get("rebuttals"))
     if rebuttals:
