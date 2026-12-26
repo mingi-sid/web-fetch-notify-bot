@@ -1,6 +1,6 @@
 from loguru import logger
 
-from src.youtube_summary import build_prompt, render, ts_link
+from src.youtube_summary import build_prompt, render, summarize, ts_link
 
 V = {"id": "vid", "title": "방송", "duration": 1000, "upload_date": "20261126"}
 
@@ -163,3 +163,19 @@ def test_link_quote_cap_applies_after_dropping_empty():
     s = {"quotes": [{"t": 0}] + [{"t": i, "quote": f"발언{i}"} for i in range(1, 7)]}
     out = "".join(render("link", V, s, "c"))
     assert "발언5" in out and "발언6" not in out
+
+
+def test_summarize_link_requires_quote_in_schema_only_for_link():
+    seen = []
+
+    class LLM:
+        def complete_json(self, model, system, prompt, **kwargs):
+            seen.append(kwargs.get("schema"))
+            return {}
+
+    summarize(LLM(), "m", "link", V, [(0, "a")], {})
+    summarize(LLM(), "m", "support", V, [(0, "a")], {})
+    quote_item = seen[0]["properties"]["quotes"]["items"]
+    assert "quote" in quote_item["required"] and "t" in quote_item["required"]
+    assert set(seen[0]["required"]) == {"overview", "claims", "quotes", "rebuttals"}
+    assert seen[1] is None
