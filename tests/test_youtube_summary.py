@@ -1,4 +1,6 @@
-from src.youtube_summary import build_prompt, render, ts_link
+from loguru import logger
+
+from src.youtube_summary import build_prompt, render, summarize, ts_link
 
 V = {"id": "vid", "title": "방송", "duration": 1000, "upload_date": "20261126"}
 
@@ -138,3 +140,42 @@ def test_link_long_video_keeps_hours_and_other_modes_unchanged():
     assert ">00:01:40</a>" in ts_link("vid", 100, 1000)
     unknown = {**V, "duration": None}
     assert ">00:01:05</a>" in "".join(render("link", unknown, {"claims": [{"t": 65, "text": "a"}]}, "c"))
+
+
+def test_link_quote_falls_back_to_text_key():
+    out = "".join(render("link", V, {"quotes": [{"t": 1, "speaker": "A", "text": "대체 발언"}]}, "c"))
+    assert "“대체 발언”" in out
+
+
+def test_link_empty_quotes_are_dropped_and_logged():
+    logged = []
+    sink = logger.add(lambda m: logged.append(str(m)), level="WARNING")
+    try:
+        s = {"quotes": [{"t": 1, "quote": None}, {"t": 2, "content": "다른 키"}, {"t": 3, "quote": "  "}]}
+        out = "".join(render("link", V, s, "c"))
+    finally:
+        logger.remove(sink)
+    assert "“" not in out and "핵심 발언" not in out
+    assert "content" in "".join(logged) and "vid" in "".join(logged)
+
+
+def test_link_quote_cap_applies_after_dropping_empty():
+    s = {"quotes": [{"t": 0}] + [{"t": i, "quote": f"발언{i}"} for i in range(1, 7)]}
+    out = "".join(render("link", V, s, "c"))
+    assert "발언5" in out and "발언6" not in out
+
+
+def test_summarize_link_requires_quote_in_schema_only_for_link():
+    seen = []
+
+    class LLM:
+        def complete_json(self, model, system, prompt, **kwargs):
+            seen.append(kwargs.get("schema"))
+            return {}
+
+    summarize(LLM(), "m", "link", V, [(0, "a")], {})
+    summarize(LLM(), "m", "support", V, [(0, "a")], {})
+    quote_item = seen[0]["properties"]["quotes"]["items"]
+    assert "quote" in quote_item["required"] and "t" in quote_item["required"]
+    assert set(seen[0]["required"]) == {"overview", "claims", "quotes", "rebuttals"}
+    assert seen[1] is None

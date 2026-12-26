@@ -35,7 +35,7 @@ class FakeLLM:
     def __init__(self, error=None):
         self.calls, self.error = [], error
 
-    def complete_json(self, model, system, prompt, max_tokens=0, stage=""):
+    def complete_json(self, model, system, prompt, max_tokens=0, stage="", schema=None):
         self.calls.append(system)
         if self.error:
             raise self.error
