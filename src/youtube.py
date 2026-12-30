@@ -86,14 +86,18 @@ def fetch_video_info(video_id: str) -> Optional[Dict]:
 
 
 def pick_subtitle_url(info: Dict) -> Optional[Tuple[str, str]]:
-    """Returns (lang, json3 url) preferring manual over auto captions, in SUB_LANGS order."""
-    for key in ("subtitles", "automatic_captions"):
-        tracks = info.get(key) or {}
-        for lang in SUB_LANGS:
-            for t in tracks.get(lang) or []:
-                if t.get("ext") == "json3" and t.get("url"):
-                    return lang, t["url"]
-    return None
+    """
+    Returns (lang, json3 url): manual before auto captions, in SUB_LANGS order.
+    Machine-translated tracks ("tlang=") come last: YouTube often answers them with HTTP 429,
+    and even Korean videos can list "ko" as a translation of an English track.
+    """
+    found = [(lang, t["url"])
+             for key in ("subtitles", "automatic_captions")
+             for lang in SUB_LANGS
+             for t in (info.get(key) or {}).get(lang) or []
+             if t.get("ext") == "json3" and t.get("url")]
+    originals = [f for f in found if "tlang=" not in f[1]]
+    return next(iter(originals or found), None)
 
 
 def fetch_subtitles(video_id: str, workdir: str = "") -> Optional[List[Tuple[int, str]]]:
