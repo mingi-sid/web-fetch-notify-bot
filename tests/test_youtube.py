@@ -1,3 +1,4 @@
+from src import youtube
 import json
 from pathlib import Path
 
@@ -66,3 +67,16 @@ def test_pick_subtitle_url_prefers_manual_then_lang_order():
     info["subtitles"]["ko"] = [{"ext": "json3", "url": "m"}]
     assert pick_subtitle_url(info) == ("ko", "m")
     assert pick_subtitle_url({}) is None
+
+
+def test_pick_subtitle_url_skips_translated_track():
+    def track(url):
+        return [{"ext": "json3", "url": url}]
+
+    translated = "https://y/api/timedtext?lang=en&tlang=ko"
+    original = "https://y/api/timedtext?lang=ko"
+    info = {"automatic_captions": {"ko": track(translated), "ko-orig": track(original)}}
+    assert youtube.pick_subtitle_url(info) == ("ko-orig", original)
+    # A foreign-language video only has the translation: still use it.
+    only = {"automatic_captions": {"ko": track(translated)}}
+    assert youtube.pick_subtitle_url(only) == ("ko", translated)
